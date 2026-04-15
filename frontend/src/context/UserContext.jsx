@@ -1,24 +1,37 @@
 import { createContext, useState, useEffect } from "react";
 
+// Contexto global de autenticación.
+// Desde aquí se comparte el usuario logueado y su rol en toda la app.
 export const UserContext = createContext();
 
 export function UserProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [role, setRole] = useState(null); // 'usuario', 'admin', 'jefe_superior'
 
   useEffect(() => {
+    // Al cargar la aplicación, se intenta reconstruir la sesión
+    // usando los datos guardados en localStorage.
     const token = localStorage.getItem("token");
     const username = localStorage.getItem("username");
-    const is_staff = localStorage.getItem("is_staff") === "true";
+    const userRole = localStorage.getItem("role"); // 'usuario', 'admin', 'jefe_superior'
 
-    if (token && username) {
-      setUser({ username, is_staff });
-      setIsAdmin(is_staff);
+    if (token && username && userRole) {
+      setUser({ username });
+      setRole(userRole);
     }
   }, []);
 
+  const logout = () => {
+    // Cierra la sesión tanto en memoria como en el navegador.
+    setUser(null);
+    setRole(null);
+    localStorage.removeItem("token");
+    localStorage.removeItem("username");
+    localStorage.removeItem("role");
+  };
+
   return (
-    <UserContext.Provider value={{ user, isAdmin, setUser, setIsAdmin }}>
+    <UserContext.Provider value={{ user, role, setUser, setRole, logout }}>
       {children}
     </UserContext.Provider>
   );

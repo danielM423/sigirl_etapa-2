@@ -6,12 +6,13 @@ const api = axios.create({
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("token");
-  
+  const requestUrl = config.url || "";
+  const isPublicRoute = ["token/", "register/"].some((route) => requestUrl.includes(route));
+
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
-    console.log("✅ Token enviado:", token.substring(0, 20) + "...");
-  } else {
-    console.log("⚠️ No hay token en localStorage");
+  } else if (!isPublicRoute) {
+    console.warn("Sesión no encontrada para esta solicitud");
   }
 
   return config;
@@ -20,7 +21,10 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   response => response,
   error => {
-    if (error.response?.status === 401) {
+    const requestUrl = error.config?.url || "";
+    const isPublicRoute = ["token/", "register/"].some((route) => requestUrl.includes(route));
+
+    if (error.response?.status === 401 && !isPublicRoute) {
       console.error("❌ 401 - Token inválido o expirado");
       localStorage.removeItem("token");
       window.location.href = "/login";

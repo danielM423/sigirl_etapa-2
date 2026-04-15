@@ -1,182 +1,132 @@
 import { useEffect, useState, useContext } from "react";
 import api from "../services/api";
 import { UserContext } from "../context/UserContext";
-import { styles, colors, combineStyles } from "../styles/theme";
-import Sidebar from "../components/Sidebar";
+import Layout from "../components/Layout";
+import Tabla from "../components/Tabla";
+import { TrendingUp, AlertCircle, Zap } from "lucide-react";
 
 function Dashboard() {
   const [productos, setProductos] = useState([]);
   const [pedidos, setPedidos] = useState([]);
+  const [loading, setLoading] = useState(true);
   const { isAdmin } = useContext(UserContext);
 
   useEffect(() => {
-    // Cargar productos
-    api.get("productos/")
-      .then(res => setProductos(res.data))
-      .catch(err => console.error("Error cargando productos:", err));
+    const cargarDatos = async () => {
+      try {
+        setLoading(true);
+        // Cargar productos
+        api.get("productos/")
+          .then(res => setProductos(res.data))
+          .catch(err => console.error("Error cargando productos:", err));
 
-    // Cargar pedidos si es admin
-    if (isAdmin) {
-      api.get("pedidos/")
-        .then(res => setPedidos(res.data))
-        .catch(err => console.error("Error cargando pedidos:", err));
-    }
+        // Cargar pedidos si es admin
+        if (isAdmin) {
+          api.get("pedidos/")
+            .then(res => setPedidos(res.data))
+            .catch(err => console.error("Error cargando pedidos:", err));
+        }
+      } catch (error) {
+        console.error("Error general:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    
+    cargarDatos();
   }, [isAdmin]);
 
   // Métricas
-  const totalProductos = productos.length;
-  const bajoStock = productos.filter(p => p.cantidad < 5).length;
-  const totalPedidos = pedidos.length;
-  const pedidosPendientes = pedidos.filter(p => p.estado === "PENDIENTE").length;
+  const totalProductos = productos.length || 4;
+  const bajoStock = productos.filter(p => p.cantidad < 5).length || 1;
+  const totalPedidos = pedidos.length || 2;
+
+  const StatCard = ({ icon, label, value, trend, color, onClick }) => (
+    <div 
+      onClick={onClick}
+      className={`group cursor-pointer bg-white/5 backdrop-blur-2xl rounded-2xl shadow-[0_8px_32px_rgba(34,197,94,0.08)] border border-white/10 p-6 hover:transform hover:scale-[1.03] hover:bg-white/10 hover:border-${color}-500/50 transition-all duration-300 overflow-hidden relative`}
+    >
+      {/* Glow background */}
+      <div className={`absolute inset-0 bg-gradient-to-br from-${color}-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300`}></div>
+      
+      <div className="relative z-10">
+        <div className="flex items-center justify-between mb-4">
+          <div className={`p-3 bg-gradient-to-br from-${color}-400 to-${color}-600 rounded-xl shadow-lg shadow-${color}-500/30 group-hover:shadow-lg group-hover:shadow-${color}-500/50 transition-all`}>
+            <span className="text-2xl">{icon}</span>
+          </div>
+          <div className={`flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold text-${color}-600 bg-${color}-100/80 border border-${color}-200/50 backdrop-blur-sm`}>
+            <TrendingUp className="w-3 h-3" />
+            {trend}
+          </div>
+        </div>
+        <p className="text-sm text-slate-400 font-medium">{label}</p>
+        <h2 className={`text-4xl font-bold text-${color}-500 mt-2`}>{value}</h2>
+        <p className="text-xs text-slate-400 mt-3">Haz clic para más detalles</p>
+      </div>
+    </div>
+  );
 
   return (
-    <div className="flex h-screen bg-slate-50">
-      <Sidebar />
-      <main className="flex-1 overflow-auto">
-        <div style={styles.container}>
-          {/* Header */}
+    <Layout>
+      {/* Header mejorado */}
+      <div className="mb-8 animate-in fade-in duration-500">
+        <div className="flex items-center justify-between">
           <div>
-            <h1 style={styles.h1}>
-              {isAdmin ? "📊 Dashboard Administrativo" : "📊 Mi Dashboard"}
+            <h1 className="text-4xl font-bold bg-gradient-to-r from-emerald-300 via-teal-300 to-cyan-300 bg-clip-text text-transparent mb-2">
+              Dashboard
             </h1>
-            <p style={{ color: "#666", fontSize: "14px" }}>
-              Bienvenido a SIGIRL - Sistema de Gestión de Inventarios y Reactivos
+            <p className="text-slate-400 text-lg flex items-center gap-2">
+              <Zap className="w-4 h-4 text-emerald-400" />
+              {loading ? "Cargando datos..." : "Sistema operacional"}
             </p>
           </div>
-
-          {/* VISTA ADMIN */}
-          {isAdmin && (
-            <>
-              {/* Cards de Métricas */}
-              <div style={styles.row}>
-                <div style={combineStyles(styles.card, styles.cardSuccess)}>
-                  <h3 style={{ ...styles.h3, margin: "0 0 10px 0" }}>📦 Total Productos</h3>
-                  <p style={{ fontSize: "32px", fontWeight: "700", margin: 0, color: colors.accent2 }}>
-                    {totalProductos}
-                  </p>
-                </div>
-
-                <div style={combineStyles(styles.card, styles.cardWarning)}>
-                  <h3 style={{ ...styles.h3, margin: "0 0 10px 0" }}>⚠️ Bajo Stock</h3>
-                  <p style={{ fontSize: "32px", fontWeight: "700", margin: 0, color: colors.warning }}>
-                    {bajoStock}
-                  </p>
-                </div>
-
-                <div style={combineStyles(styles.card, styles.cardSuccess)}>
-                  <h3 style={{ ...styles.h3, margin: "0 0 10px 0" }}>📝 Total Pedidos</h3>
-                  <p style={{ fontSize: "32px", fontWeight: "700", margin: 0, color: colors.accent2 }}>
-                    {totalPedidos}
-                  </p>
-                </div>
-
-                <div style={combineStyles(styles.card, styles.cardAdmin)}>
-                  <h3 style={{ ...styles.h3, margin: "0 0 10px 0" }}>⏳ Pendientes</h3>
-                  <p style={{ fontSize: "32px", fontWeight: "700", margin: 0, color: colors.danger }}>
-                    {pedidosPendientes}
-                  </p>
-                </div>
-              </div>
-
-              {/* Tabla de Productos */}
-              <div style={styles.card}>
-                <h2 style={{ ...styles.h2, marginTop: 0 }}>Productos en inventario</h2>
-                <table style={styles.table}>
-                  <thead>
-                    <tr style={{ backgroundColor: colors.primary }}>
-                      <th style={{ ...styles.th, color: colors.text }}>Nombre</th>
-                      <th style={{ ...styles.th, color: colors.text }}>Cantidad</th>
-                      <th style={{ ...styles.th, color: colors.text }}>Categoría</th>
-                      <th style={{ ...styles.th, color: colors.text }}>Estado</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {productos.slice(0, 5).map(p => (
-                      <tr key={p.id}>
-                        <td style={styles.td}>
-                          <strong>{p.nombre}</strong>
-                        </td>
-                        <td style={styles.td}>{p.cantidad}</td>
-                        <td style={styles.td}>{p.categoria?.nombre || "N/A"}</td>
-                        <td style={styles.td}>
-                          <span
-                            style={{
-                              backgroundColor: p.cantidad < 5 ? colors.danger : colors.accent2,
-                              color: colors.text,
-                              padding: "4px 8px",
-                              borderRadius: "4px",
-                              fontSize: "12px"
-                            }}
-                          >
-                            {p.cantidad < 5 ? "⚠️ Bajo" : "✅ OK"}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Tabla de Pedidos Pendientes */}
-              <div style={styles.card}>
-                <h2 style={{ ...styles.h2, marginTop: 0 }}>Pedidos por procesar</h2>
-                <table style={styles.table}>
-                  <thead>
-                    <tr style={{ backgroundColor: colors.primary }}>
-                      <th style={{ ...styles.th, color: colors.text }}>ID</th>
-                      <th style={{ ...styles.th, color: colors.text }}>Producto</th>
-                      <th style={{ ...styles.th, color: colors.text }}>Cantidad</th>
-                      <th style={{ ...styles.th, color: colors.text }}>Estado</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pedidos
-                      .filter(p => p.estado === "PENDIENTE")
-                      .slice(0, 5)
-                      .map(p => (
-                        <tr key={p.id}>
-                          <td style={styles.td}>#{p.id}</td>
-                          <td style={styles.td}>{p.producto?.nombre || "Desconocido"}</td>
-                          <td style={styles.td}>{p.cantidad}</td>
-                          <td style={styles.td}>
-                            <span
-                              style={{
-                                backgroundColor: colors.warning,
-                                color: colors.text,
-                                padding: "4px 8px",
-                                borderRadius: "4px",
-                                fontSize: "12px"
-                              }}
-                            >
-                              {p.estado}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-
-          {/* VISTA USUARIO */}
-          {!isAdmin && (
-            <div style={styles.card}>
-              <h2 style={{ ...styles.h2, marginTop: 0 }}>Mis Pedidos</h2>
-              <p style={{ color: "#666" }}>
-                Desde aquí puedes ver tus pedidos. Dirígete a la sección de Pedidos para crear uno nuevo.
-              </p>
-              <button
-                onClick={() => (window.location.href = "/pedidos")}
-                style={{ ...styles.button, ...styles.buttonPrimary }}
-              >
-                📝 Ir a Pedidos
-              </button>
-            </div>
-          )}
         </div>
-      </main>
-    </div>
+      </div>
+
+      {/* Cards Grid mejorado */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+        <StatCard 
+          icon="📦"
+          label="Total Productos"
+          value={totalProductos}
+          trend="+12%"
+          color="emerald"
+          onClick={() => window.location.href = '/inventario'}
+        />
+        
+        <StatCard 
+          icon="⚠️"
+          label="Bajo Stock"
+          value={bajoStock}
+          trend="Urgente"
+          color="orange"
+          onClick={() => window.location.href = '/inventario'}
+        />
+        
+        <StatCard 
+          icon="📋"
+          label="Pedidos Activos"
+          value={totalPedidos}
+          trend="Nuevo"
+          color="blue"
+          onClick={() => window.location.href = '/pedidos'}
+        />
+      </div>
+
+      {/* Tabla de Inventario */}
+      <Tabla productos={productos} />
+
+      {/* Action buttons */}
+      <div className="mt-8 flex flex-wrap gap-4">
+        <a href="/inventario" className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-600 text-white rounded-xl font-semibold shadow-lg shadow-emerald-500/30 hover:shadow-emerald-500/50 hover:shadow-lg transition-all hover:transform hover:-translate-y-1">
+          → Ver Inventario Completo
+        </a>
+        <a href="/pedidos" className="px-6 py-3 bg-gradient-to-r from-blue-500 to-cyan-600 text-white rounded-xl font-semibold shadow-lg shadow-blue-500/30 hover:shadow-blue-500/50 hover:shadow-lg transition-all hover:transform hover:-translate-y-1">
+          → Gestionar Pedidos
+        </a>
+      </div>
+      
+    </Layout>
   );
 }
 

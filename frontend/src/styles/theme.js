@@ -1,13 +1,16 @@
-// Colores y temas
+// Colores y temas alineados con glassmorphism de SIGIRL
 export const colors = {
-  primary: "#1e293b",      // Azul oscuro
-  secondary: "#0f172a",    // Más oscuro
-  accent: "#3b82f6",       // Azul
-  accent2: "#10b981",      // Verde
-  danger: "#ef4444",       // Rojo
-  warning: "#f59e0b",      // Naranja
-  light: "#f1f5f9",        // Gris claro
-  text: "#ffffff",         // Blanco
+  primary: "#0f172a",
+  secondary: "#1e293b",
+  accent: "#10b981",
+  accent2: "#14b8a6",
+  accent3: "#06b6d4",
+  admin: "#7c3aed",
+  jefe: "#ef4444",
+  danger: "#ef4444",
+  warning: "#f59e0b",
+  light: "#f8fafc",
+  text: "#ffffff",
 };
 
 // Estilos reutilizables

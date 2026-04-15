@@ -2,40 +2,54 @@ import { useState, useContext } from "react";
 import api from "../services/api";
 import { useNavigate } from "react-router-dom";
 import { UserContext } from "../context/UserContext";
-import { styles, colors } from "../styles/theme";
+import { Eye, EyeOff } from "lucide-react";
 
 function Login() {
+  // Estados locales del formulario de inicio de sesión.
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
-  const { setUser, setIsAdmin } = useContext(UserContext);
+  const { setUser, setRole } = useContext(UserContext);
 
   const handleLogin = () => {
+    // Limpia mensajes de error previos antes de intentar autenticar.
     setError("");
     api.post("token/", { username, password })
       .then(res => {
         console.log("✅ Login exitoso");
-        localStorage.setItem("token", res.data.access);
+
+        // Intenta obtener el rol desde la respuesta del backend.
+        // Si no viene, usa el mapa guardado en localStorage como respaldo.
+        const savedRoles = JSON.parse(localStorage.getItem("userRoles") || "{}");
+
+        let userRole =
+          res.data?.role ||
+          res.data?.user?.role ||
+          savedRoles[username] ||
+          "usuario";
+
+        if (userRole === "jefe_superior") {
+          userRole = "jefe";
+        }
+
+        localStorage.setItem("token", res.data.access || res.data.token || "authenticated");
         localStorage.setItem("username", username);
+        localStorage.setItem("role", userRole);
+
+        setUser({ username, role: userRole });
+        setRole(userRole);
         
-        // Obtener datos del usuario (is_staff)
-        api.get("auth/user/")
-          .then(userRes => {
-            localStorage.setItem("is_staff", userRes.data.is_staff);
-            setUser({ username, is_staff: userRes.data.is_staff });
-            setIsAdmin(userRes.data.is_staff);
-            
-            setTimeout(() => {
-              navigate(userRes.data.is_staff ? "/" : "/pedidos");
-            }, 100);
-          })
-          .catch(() => {
-            // Si no existe el endpoint, asumir usuario normal
-            localStorage.setItem("is_staff", "false");
-            setIsAdmin(false);
-            setTimeout(() => navigate("/pedidos"), 100);
-          });
+        setTimeout(() => {
+          if (userRole === 'admin') {
+            navigate('/admin');
+          } else if (userRole === 'jefe') {
+            navigate('/jefe');
+          } else {
+            navigate('/usuario');
+          }
+        }, 100);
       })
       .catch(err => {
         console.error("❌ Error en login:", err);
@@ -43,65 +57,101 @@ function Login() {
       });
   };
 
+  const handleKeyPress = (e) => {
+    if (e.key === 'Enter') handleLogin();
+  };
+
   return (
-    <div style={{ 
-      ...styles.container, 
-      justifyContent: "center", 
-      alignItems: "center",
-      minHeight: "100vh",
-      backgroundColor: "#f1f5f9"
-    }}>
-      <div style={{ 
-        ...styles.card, 
-        width: "100%", 
-        maxWidth: "400px",
-        backgroundColor: colors.text,
-        boxShadow: "0 4px 12px rgba(0,0,0,0.15)"
-      }}>
-        <h2 style={{ ...styles.h2, color: colors.primary, textAlign: "center" }}>🔐 Login SIGIRL</h2>
-        
-        {error && (
-          <div style={{
-            backgroundColor: colors.danger,
-            color: colors.text,
-            padding: "10px",
-            borderRadius: "6px",
-            marginBottom: "15px",
-            fontSize: "14px"
-          }}>
-            {error}
+    <div className="min-h-screen bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50 flex items-center justify-center p-4 relative overflow-hidden">
+      {/* Decorative blur circles */}
+      <div className="absolute top-20 left-10 w-72 h-72 bg-emerald-400 rounded-full mix-blend-multiply filter blur-3xl opacity-5 animate-pulse"></div>
+      <div className="absolute bottom-20 right-10 w-72 h-72 bg-teal-400 rounded-full mix-blend-multiply filter blur-3xl opacity-5 animate-pulse" style={{animationDelay: '2s'}}></div>
+      <div className="absolute top-1/2 left-1/2 w-72 h-72 bg-cyan-400 rounded-full mix-blend-multiply filter blur-3xl opacity-5 animate-pulse" style={{animationDelay: '4s'}}></div>
+
+      <div className="w-full max-w-md relative z-10">
+        {/* Logo/Header */}
+        <div className="text-center mb-8 animate-in fade-in duration-500">
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-2xl mb-4 shadow-lg shadow-emerald-500/40 hover:shadow-emerald-500/60 transition-all">
+            <span className="text-3xl">🔐</span>
           </div>
-        )}
+          <h1 className="text-4xl font-bold bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 bg-clip-text text-transparent mb-2">SIGIRL</h1>
+          <p className="text-slate-600 font-medium">Sistema de Gestión de Inventarios y Reactivos</p>
+        </div>
 
-        <input 
-          placeholder="Usuario" 
-          value={username}
-          onChange={e => setUsername(e.target.value)}
-          style={{ ...styles.input, width: "100%", marginBottom: "10px", boxSizing: "border-box" }}
-        />
-        
-        <input 
-          type="password" 
-          placeholder="Contraseña" 
-          value={password}
-          onChange={e => setPassword(e.target.value)}
-          style={{ ...styles.input, width: "100%", marginBottom: "20px", boxSizing: "border-box" }}
-        />
+        {/* Card */}
+        <div className="bg-gradient-to-br from-white/95 to-white/90 backdrop-blur-2xl rounded-2xl shadow-2xl shadow-emerald-500/10 border border-white/20 p-8 hover:border-emerald-500/20 transition-all duration-300">
+          <h2 className="text-2xl font-bold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent mb-1">Bienvenido</h2>
+          <p className="text-slate-500 text-sm mb-8">Inicia sesión para continuar</p>
 
-        <button 
-          onClick={handleLogin}
-          style={{ 
-            ...styles.button, 
-            ...styles.buttonPrimary, 
-            width: "100%",
-            marginBottom: "15px"
-          }}
-        >
-          Ingresar
-        </button>
+          {error && (
+            <div className="bg-gradient-to-r from-rose-50 to-pink-50 backdrop-blur-sm border border-rose-200/50 rounded-xl p-4 mb-6 flex items-start gap-3 shadow-sm shadow-rose-500/10">
+              <span className="text-rose-600 text-xl flex-shrink-0">⚠️</span>
+              <p className="text-rose-700 text-sm font-medium">{error}</p>
+            </div>
+          )}
 
-        <p style={{ textAlign: "center", color: "#666", fontSize: "14px" }}>
-          ¿No tienes cuenta? <a href="/register" style={{ color: colors.accent, textDecoration: "none" }}>Regístrate aquí</a>
+          {/* Demo credentials info */}
+          <div className="bg-gradient-to-r from-blue-50 to-cyan-50 backdrop-blur-sm border border-blue-200/50 rounded-xl p-4 mb-6 shadow-sm shadow-blue-500/10">
+            <p className="text-blue-700 text-xs font-bold mb-2 uppercase tracking-wide">📌 Credenciales de Demo:</p>
+            <div className="space-y-1.5 text-blue-600 text-xs">
+              <p><strong>Usuario:</strong> admin | <strong>Contraseña:</strong> demo</p>
+              <p><strong>Usuario:</strong> jefe | <strong>Contraseña:</strong> demo</p>
+              <p><strong>Usuario:</strong> user | <strong>Contraseña:</strong> demo</p>
+            </div>
+          </div>
+
+          <div className="space-y-4 mb-6">
+            <div>
+              <label className="block text-sm font-bold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent mb-2 uppercase tracking-wide">Usuario</label>
+              <input 
+                placeholder="Tu usuario" 
+                value={username}
+                onChange={e => setUsername(e.target.value)}
+                onKeyPress={handleKeyPress}
+                className="w-full px-4 py-3 bg-white/50 backdrop-blur-sm border border-white/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400/50 focus:border-transparent text-sm transition-all hover:bg-white/60 placeholder-slate-400"
+              />
+            </div>
+            
+            <div>
+              <label className="block text-sm font-bold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent mb-2 uppercase tracking-wide">Contraseña</label>
+              <div className="relative group">
+                <input 
+                  type={showPassword ? "text" : "password"} 
+                  placeholder="Tu contraseña" 
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  onKeyPress={handleKeyPress}
+                  className="w-full px-4 py-3 bg-white/50 backdrop-blur-sm border border-white/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400/50 focus:border-transparent text-sm transition-all hover:bg-white/60 pr-10 placeholder-slate-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-600 transition-colors"
+                >
+                  {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <button 
+            onClick={handleLogin}
+            className="w-full px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white rounded-xl transition-all font-bold shadow-lg shadow-emerald-500/40 hover:shadow-xl hover:shadow-emerald-500/60 hover:transform hover:-translate-y-0.5 mb-6 border border-emerald-400/50"
+          >
+            Ingresar
+          </button>
+
+          <div className="border-t border-emerald-100/30 pt-6">
+            <p className="text-center text-slate-600 text-sm">
+              ¿No tienes cuenta? 
+              <a href="/register" className="bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent font-bold hover:opacity-80 ml-1 transition-opacity">Regístrate aquí</a>
+            </p>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <p className="text-center text-slate-500 text-xs mt-8 font-medium">
+          © 2024 SIGIRL. Todos los derechos reservados.
         </p>
       </div>
     </div>
