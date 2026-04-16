@@ -1,4 +1,6 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { ToastContainer } from 'react-toastify';
+import 'react-toastify/dist/ReactToastify.css';
 import { UserProvider } from './context/UserContext';
 import ProtectedRouteByRole from './components/ProtectedRouteByRole';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -11,11 +13,27 @@ import Register from './pages/Register';
 import UsuarioDashboard from './pages/UsuarioDashboard';
 import AdminDashboard from './pages/AdminDashboard';
 import JefeSuperiorDashboard from './pages/JefeSuperiorDashboard';
+import ProfileSettings from './pages/ProfileSettings';
 
 // Páginas antiguas (mantener compatibilidad)
 import Dashboard from './pages/Dashboard';
 import Inventario from './pages/Inventario';
 import Pedidos from './pages/pedidos';
+
+const RoleBasedRedirect = ({ adminTo, jefeTo, usuarioTo }) => {
+  const storedRole = localStorage.getItem('role');
+  const normalizedRole = storedRole === 'jefe_superior' ? 'jefe' : storedRole;
+
+  if (normalizedRole === 'admin') {
+    return <Navigate to={adminTo} replace />;
+  }
+
+  if (normalizedRole === 'jefe') {
+    return <Navigate to={jefeTo} replace />;
+  }
+
+  return <Navigate to={usuarioTo} replace />;
+};
 
 function App() {
   return (
@@ -53,6 +71,30 @@ function App() {
               </ProtectedRouteByRole>
             }
           />
+          <Route
+            path="/usuario/perfil"
+            element={
+              <ProtectedRouteByRole requiredRoles={['usuario']}>
+                <ProfileSettings />
+              </ProtectedRouteByRole>
+            }
+          />
+          <Route
+            path="/admin/perfil"
+            element={
+              <ProtectedRouteByRole requiredRoles={['admin']}>
+                <ProfileSettings />
+              </ProtectedRouteByRole>
+            }
+          />
+          <Route
+            path="/jefe/perfil"
+            element={
+              <ProtectedRouteByRole requiredRoles={['jefe']}>
+                <ProfileSettings />
+              </ProtectedRouteByRole>
+            }
+          />
 
           {/* Rutas antiguas (compatibilidad) */}
           <Route
@@ -79,10 +121,50 @@ function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/perfil"
+            element={
+              <ProtectedRoute>
+                <ProfileSettings />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/usuarios"
+            element={
+              <ProtectedRoute>
+                <RoleBasedRedirect adminTo="/register" jefeTo="/jefe?tab=usuarios" usuarioTo="/usuario" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/alertas"
+            element={
+              <ProtectedRoute>
+                <RoleBasedRedirect adminTo="/admin?tab=alertas" jefeTo="/jefe?tab=alertas" usuarioTo="/usuario" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/reportes"
+            element={
+              <ProtectedRoute>
+                <RoleBasedRedirect adminTo="/dashboard" jefeTo="/dashboard" usuarioTo="/usuario" />
+              </ProtectedRoute>
+            }
+          />
 
           {/* Redirección por defecto */}
           <Route path="/" element={<Navigate to="/login" replace />} />
         </Routes>
+        <ToastContainer
+          position="top-right"
+          autoClose={2800}
+          theme="colored"
+          newestOnTop
+          pauseOnHover
+          draggable
+        />
       </UserProvider>
     </Router>
   );

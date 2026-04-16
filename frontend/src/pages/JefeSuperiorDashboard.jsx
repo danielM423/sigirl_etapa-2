@@ -1,7 +1,11 @@
 import { useState, useEffect } from 'react';
+import { toast } from 'react-toastify';
 import { useSearchParams } from 'react-router-dom';
 import { Users, TrendingUp, AlertCircle, BarChart3, Search, ChevronDown, Eye, Download, Plus, Edit2, Trash2, CheckCircle2, XCircle } from 'lucide-react';
 import Layout from '../components/Layout';
+import ReportPanel from '../components/ReportPanel';
+import { exportToExcel, exportToPdf } from '../utils/reportExport';
+import { appendSystemAlert, loadSigirlCollections, saveSigirlCollections } from '../utils/sigirlStorage';
 
 const pedidoVacio = {
   codigo: '',
@@ -25,13 +29,15 @@ const usuarioVacio = {
 
 const JefeSuperiorDashboard = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = searchParams.get('tab');
   const [pedidos, setPedidos] = useState([]);
   const [usuarios, setUsuarios] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [userSearchTerm, setUserSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('todos');
-  const [activeTab, setActiveTab] = useState(['pedidos', 'usuarios'].includes(initialTab) ? initialTab : 'estadisticas');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [alertas, setAlertas] = useState([]);
+  const activeTab = ['pedidos', 'usuarios', 'alertas'].includes(searchParams.get('tab')) ? searchParams.get('tab') : 'estadisticas';
   const [showPedidoModal, setShowPedidoModal] = useState(false);
   const [showUsuarioModal, setShowUsuarioModal] = useState(false);
   const [selectedPedido, setSelectedPedido] = useState(null);
@@ -41,15 +47,7 @@ const JefeSuperiorDashboard = () => {
 
   const getToday = () => new Date().toISOString().split('T')[0];
 
-  useEffect(() => {
-    const tab = searchParams.get('tab');
-    if (['estadisticas', 'pedidos', 'usuarios'].includes(tab)) {
-      setActiveTab(tab);
-    }
-  }, [searchParams]);
-
   const changeTab = (tab) => {
-    setActiveTab(tab);
     setSearchParams({ tab });
   };
 
@@ -69,71 +67,16 @@ const JefeSuperiorDashboard = () => {
     });
 
   useEffect(() => {
-    const mockPedidos = [
-      {
-        id: 1,
-        codigo: 'PED-2024-001',
-        producto: 'Alcohol etílico',
-        cantidad: 5,
-        solicitante: 'Juan García',
-        departamento: 'Laboratorio General',
-        estado: 'aprobado',
-        prioridad: 'alta',
-        fecha_solicitud: '2024-04-10',
-        fecha_respuesta: '2024-04-11',
-        observaciones: 'Uso para análisis rutinario'
-      },
-      {
-        id: 2,
-        codigo: 'PED-2024-002',
-        producto: 'Pipetas 10ml',
-        cantidad: 10,
-        solicitante: 'María López',
-        departamento: 'Laboratorio B',
-        estado: 'rechazado',
-        prioridad: 'media',
-        fecha_solicitud: '2024-04-09',
-        fecha_respuesta: '2024-04-10',
-        motivo_rechazo: 'Stock insuficiente',
-        observaciones: 'Se requiere para prácticas'
-      },
-      {
-        id: 3,
-        codigo: 'PED-2024-003',
-        producto: 'Ácido clorhídrico',
-        cantidad: 2,
-        solicitante: 'Carlos Ruiz',
-        departamento: 'Laboratorio C',
-        estado: 'aprobado',
-        prioridad: 'media',
-        fecha_solicitud: '2024-04-12',
-        fecha_respuesta: '2024-04-13',
-        observaciones: ''
-      },
-      {
-        id: 4,
-        codigo: 'PED-2024-004',
-        producto: 'Guantes nitrilo',
-        cantidad: 20,
-        solicitante: 'Ana Martínez',
-        departamento: 'Laboratorio A',
-        estado: 'pendiente',
-        prioridad: 'baja',
-        fecha_solicitud: '2024-04-11',
-        fecha_respuesta: null,
-        observaciones: 'Reposición semanal'
-      },
-    ];
+    const hydrate = () => {
+      const { pedidos: pedidosStore, usuarios: usuariosStore, alertas: alertasStore } = loadSigirlCollections();
+      setPedidos(pedidosStore);
+      setUsuarios(syncUsuariosConPedidos(usuariosStore, pedidosStore));
+      setAlertas(alertasStore);
+    };
 
-    const mockUsuarios = [
-      { id: 1, nombre: 'Juan García', email: 'juan@lab.com', departamento: 'Laboratorio General', rol: 'usuario' },
-      { id: 2, nombre: 'María López', email: 'maria@lab.com', departamento: 'Laboratorio B', rol: 'usuario' },
-      { id: 3, nombre: 'Carlos Ruiz', email: 'carlos@lab.com', departamento: 'Laboratorio C', rol: 'admin' },
-      { id: 4, nombre: 'Ana Martínez', email: 'ana@lab.com', departamento: 'Laboratorio A', rol: 'usuario' },
-    ];
-
-    setPedidos(mockPedidos);
-    setUsuarios(syncUsuariosConPedidos(mockUsuarios, mockPedidos));
+    hydrate();
+    window.addEventListener('sigirl-data-updated', hydrate);
+    return () => window.removeEventListener('sigirl-data-updated', hydrate);
   }, []);
 
   const resetPedidoForm = () => {
@@ -176,12 +119,17 @@ const JefeSuperiorDashboard = () => {
 
   const handleGuardarPedido = () => {
     if (!formPedido.producto.trim() || !formPedido.solicitante || !formPedido.cantidad) {
-      alert('Completa los campos obligatorios del pedido');
+      toast.error('Completa los campos obligatorios del pedido');
+      return;
+    }
+
+    if (Number(formPedido.cantidad) <= 0) {
+      toast.error('La cantidad debe ser mayor que cero');
       return;
     }
 
     if (formPedido.estado === 'rechazado' && !formPedido.motivo_rechazo.trim()) {
-      alert('Ingresa el motivo del rechazo');
+      toast.error('Ingresa el motivo del rechazo');
       return;
     }
 
@@ -201,9 +149,10 @@ const JefeSuperiorDashboard = () => {
 
     setPedidos(nuevosPedidos);
     setUsuarios((prev) => syncUsuariosConPedidos(prev, nuevosPedidos));
+    saveSigirlCollections({ pedidos: nuevosPedidos, usuarios: syncUsuariosConPedidos(usuarios, nuevosPedidos) });
     setShowPedidoModal(false);
     resetPedidoForm();
-    alert(selectedPedido ? '✏️ Pedido actualizado' : '✅ Pedido creado');
+    toast.success(selectedPedido ? 'Pedido actualizado' : 'Pedido creado');
   };
 
   const handleEliminarPedido = (id) => {
@@ -214,9 +163,11 @@ const JefeSuperiorDashboard = () => {
     if (!confirmar) return;
 
     const nuevosPedidos = pedidos.filter((item) => item.id !== id);
+    const nuevosUsuarios = syncUsuariosConPedidos(usuarios, nuevosPedidos);
     setPedidos(nuevosPedidos);
-    setUsuarios((prev) => syncUsuariosConPedidos(prev, nuevosPedidos));
-    alert('🗑️ Pedido eliminado');
+    setUsuarios(nuevosUsuarios);
+    saveSigirlCollections({ pedidos: nuevosPedidos, usuarios: nuevosUsuarios });
+    toast.success('Pedido eliminado');
   };
 
   const handleVerPedido = (pedido) => {
@@ -229,11 +180,18 @@ const JefeSuperiorDashboard = () => {
       `Estado: ${pedido.estado}`,
       `Prioridad: ${pedido.prioridad}`,
       `Fecha solicitud: ${pedido.fecha_solicitud}`,
+      pedido.evaluacion_seguridad?.reactivoCritico ? `Puntaje seguridad: ${pedido.evaluacion_seguridad.puntaje}/${pedido.evaluacion_seguridad.puntajeMinimo}` : null,
       pedido.observaciones ? `Observaciones: ${pedido.observaciones}` : null,
       pedido.motivo_rechazo ? `Motivo rechazo: ${pedido.motivo_rechazo}` : null,
-    ].filter(Boolean).join('\n');
+    ].filter(Boolean);
 
-    alert(detalle);
+    toast.info(
+      <div className="text-sm">
+        <p className="font-semibold mb-2">Detalle del pedido</p>
+        <div className="space-y-1">{detalle.map((line, index) => <p key={index}>{line}</p>)}</div>
+      </div>,
+      { autoClose: 8000, closeOnClick: false }
+    );
   };
 
   const handleCambiarEstadoPedido = (pedido, estado) => {
@@ -243,7 +201,7 @@ const JefeSuperiorDashboard = () => {
       const motivo = window.prompt('Motivo del rechazo:', motivoRechazo);
       if (motivo === null) return;
       if (!motivo.trim()) {
-        alert('Debes indicar un motivo de rechazo');
+        toast.error('Debes indicar un motivo de rechazo');
         return;
       }
       motivoRechazo = motivo;
@@ -260,19 +218,38 @@ const JefeSuperiorDashboard = () => {
         : item
     );
 
+    const nuevosUsuarios = syncUsuariosConPedidos(usuarios, nuevosPedidos);
     setPedidos(nuevosPedidos);
-    setUsuarios((prev) => syncUsuariosConPedidos(prev, nuevosPedidos));
-    alert(estado === 'aprobado' ? '✅ Pedido aprobado' : '❌ Pedido rechazado');
+    setUsuarios(nuevosUsuarios);
+    saveSigirlCollections({ pedidos: nuevosPedidos, usuarios: nuevosUsuarios });
+
+    if (estado === 'aprobado' && pedido.evaluacion_seguridad?.reactivoCritico) {
+      appendSystemAlert({
+        tipo: 'autorizacion',
+        prioridad: 'media',
+        titulo: `Reactivo autorizado por jefe: ${pedido.producto}`,
+        descripcion: `El jefe superior autorizó la solicitud de ${pedido.solicitante}.`,
+        remitente: 'Jefe Superior',
+        destinatario: pedido.solicitante,
+      });
+    }
+
+    toast.success(estado === 'aprobado' ? 'Pedido aprobado' : 'Pedido rechazado');
   };
 
-  const handleExportarPedidos = () => {
-    const blob = new Blob([JSON.stringify(filteredPedidos, null, 2)], { type: 'application/json' });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'pedidos-sigirl.json';
-    link.click();
-    window.URL.revokeObjectURL(url);
+  const handleExportarPedidosExcel = () => {
+    exportToExcel(filteredPedidos, 'pedidos-jefatura.xlsx');
+    toast.success('Reporte exportado en Excel');
+  };
+
+  const handleExportarPedidosPdf = () => {
+    exportToPdf({
+      title: 'Reporte de Pedidos - Jefatura SIGIRL',
+      headers: ['Código', 'Solicitante', 'Producto', 'Cantidad', 'Estado'],
+      rows: filteredPedidos.map((pedido) => [pedido.codigo, pedido.solicitante, pedido.producto, pedido.cantidad, pedido.estado]),
+      fileName: 'pedidos-jefatura.pdf',
+    });
+    toast.success('Reporte exportado en PDF');
   };
 
   const handleNuevoUsuario = () => {
@@ -293,12 +270,12 @@ const JefeSuperiorDashboard = () => {
 
   const handleGuardarUsuario = () => {
     if (!formUsuario.nombre.trim() || !formUsuario.email.trim() || !formUsuario.departamento.trim()) {
-      alert('Completa todos los campos del usuario');
+      toast.error('Completa todos los campos del usuario');
       return;
     }
 
     if (!formUsuario.email.includes('@')) {
-      alert('Ingresa un correo válido');
+      toast.error('Ingresa un correo válido');
       return;
     }
 
@@ -307,7 +284,7 @@ const JefeSuperiorDashboard = () => {
     );
 
     if (emailDuplicado) {
-      alert('Ese correo ya está registrado');
+      toast.error('Ese correo ya está registrado');
       return;
     }
 
@@ -330,11 +307,13 @@ const JefeSuperiorDashboard = () => {
       ? usuarios.map((usuario) => usuario.id === selectedUsuario.id ? { ...usuario, ...payload } : usuario)
       : [{ id: Date.now(), ...payload, total_pedidos: 0, rechazos: 0 }, ...usuarios];
 
+    const usuariosSincronizados = syncUsuariosConPedidos(nuevosUsuarios, nuevosPedidos);
     setPedidos(nuevosPedidos);
-    setUsuarios(syncUsuariosConPedidos(nuevosUsuarios, nuevosPedidos));
+    setUsuarios(usuariosSincronizados);
+    saveSigirlCollections({ pedidos: nuevosPedidos, usuarios: usuariosSincronizados });
     setShowUsuarioModal(false);
     resetUsuarioForm();
-    alert(selectedUsuario ? '✏️ Usuario actualizado' : '✅ Usuario creado');
+    toast.success(selectedUsuario ? 'Usuario actualizado' : 'Usuario creado');
   };
 
   const handleEliminarUsuario = (id) => {
@@ -347,9 +326,11 @@ const JefeSuperiorDashboard = () => {
     const nuevosPedidos = pedidos.filter((pedido) => pedido.solicitante !== usuario.nombre);
     const nuevosUsuarios = usuarios.filter((item) => item.id !== id);
 
+    const usuariosSincronizados = syncUsuariosConPedidos(nuevosUsuarios, nuevosPedidos);
     setPedidos(nuevosPedidos);
-    setUsuarios(syncUsuariosConPedidos(nuevosUsuarios, nuevosPedidos));
-    alert('🗑️ Usuario eliminado');
+    setUsuarios(usuariosSincronizados);
+    saveSigirlCollections({ pedidos: nuevosPedidos, usuarios: usuariosSincronizados });
+    toast.success('Usuario eliminado');
   };
 
   const handleVerUsuario = (usuario) => {
@@ -360,9 +341,15 @@ const JefeSuperiorDashboard = () => {
       `Rol: ${usuario.rol || 'usuario'}`,
       `Total pedidos: ${usuario.total_pedidos || 0}`,
       `Rechazos: ${usuario.rechazos || 0}`,
-    ].join('\n');
+    ];
 
-    alert(detalle);
+    toast.info(
+      <div className="text-sm">
+        <p className="font-semibold mb-2">Detalle del usuario</p>
+        <div className="space-y-1">{detalle.map((line, index) => <p key={index}>{line}</p>)}</div>
+      </div>,
+      { autoClose: 8000, closeOnClick: false }
+    );
   };
 
   const getEstadoBadge = (estado) => {
@@ -410,7 +397,9 @@ const JefeSuperiorDashboard = () => {
       pedido.codigo.toLowerCase().includes(text) ||
       pedido.solicitante.toLowerCase().includes(text);
     const matchesFilter = filterStatus === 'todos' || pedido.estado === filterStatus;
-    return matchesSearch && matchesFilter;
+    const matchesFrom = !dateFrom || (pedido.fecha_solicitud || '') >= dateFrom;
+    const matchesTo = !dateTo || (pedido.fecha_solicitud || '') <= dateTo;
+    return matchesSearch && matchesFilter && matchesFrom && matchesTo;
   });
 
   const filteredUsuarios = usuarios.filter((usuario) => {
@@ -422,159 +411,189 @@ const JefeSuperiorDashboard = () => {
     );
   });
 
+  const statsAlertas = {
+    total: alertas.length,
+    nuevas: alertas.filter((alerta) => alerta.estado === 'nueva').length,
+    altas: alertas.filter((alerta) => alerta.prioridad === 'alta').length,
+  };
+
+  const reportPrimaryData = [
+    { name: 'Aprobados', value: stats.aprobados },
+    { name: 'Pendientes', value: stats.pendientes },
+    { name: 'Rechazados', value: stats.rechazados },
+  ];
+
+  const reportSecondaryData = Object.entries(
+    pedidos.reduce((acc, pedido) => {
+      acc[pedido.producto] = (acc[pedido.producto] || 0) + Number(pedido.cantidad || 0);
+      return acc;
+    }, {})
+  )
+    .slice(0, 5)
+    .map(([name, value]) => ({ name, value }));
+
+  const activityItems = [
+    ...filteredPedidos.slice(0, 5).map((pedido) => ({
+      id: `pedido-${pedido.id}`,
+      title: `${pedido.codigo} · ${pedido.estado}`,
+      detail: `${pedido.solicitante} · ${pedido.producto}`,
+      date: pedido.fecha_respuesta || pedido.fecha_solicitud,
+    })),
+    ...alertas.slice(0, 3).map((alerta) => ({
+      id: `alerta-${alerta.id}`,
+      title: alerta.titulo,
+      detail: alerta.descripcion,
+      date: alerta.fecha,
+    })),
+  ].slice(0, 8);
+
+  const handleResolverAlerta = (id) => {
+    const nuevasAlertas = alertas.map((alerta) =>
+      alerta.id === id ? { ...alerta, estado: 'resuelta' } : alerta
+    );
+    setAlertas(nuevasAlertas);
+    saveSigirlCollections({ alertas: nuevasAlertas });
+    toast.success('Alerta actualizada');
+  };
+
   return (
     <Layout>
       <div>
-        {/* Header */}
-        <div className="mb-10">
-          <div className="flex items-center gap-4 mb-3">
-            <div className="p-3 bg-gradient-to-br from-red-100 to-pink-50 rounded-xl text-3xl shadow-sm">
-              👔
-            </div>
+        <div className="mb-10 rounded-[28px] border border-white/70 bg-white/85 p-5 shadow-[0_12px_35px_rgba(34,197,94,0.10)] backdrop-blur-xl md:p-6">
+          <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
             <div>
-              <h1 className="text-3xl md:text-4xl font-bold text-slate-900">Panel de Jefe Superior</h1>
-              <p className="text-slate-500 text-sm mt-1">Visualiza estadísticas, pedidos y usuarios del sistema</p>
+              <h1 className="text-[34px] font-bold text-slate-800">Dashboard ejecutivo PRO</h1>
+              <p className="text-slate-500 text-base">Supervisa pedidos, usuarios, alertas y métricas generales del laboratorio con una vista directiva moderna.</p>
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
+                  {stats.totalPedidos} pedidos
+                </span>
+                <span className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700">
+                  {stats.totalUsuarios} usuarios
+                </span>
+                <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700">
+                  {stats.pendientes} pendientes
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-center gap-3 rounded-[24px] border border-emerald-100 bg-[#f8fff7] p-2.5">
+              <button
+                onClick={() => changeTab('estadisticas')}
+                className={`px-6 py-3 rounded-2xl font-semibold transition-all ${
+                  activeTab === 'estadisticas'
+                    ? 'bg-gradient-to-r from-[#78d64b] to-[#43bb52] text-white shadow-md shadow-emerald-500/20'
+                    : 'bg-white border border-emerald-100 text-slate-700 hover:bg-emerald-50 shadow-sm'
+                }`}
+              >
+                Estadísticas
+              </button>
+              <button
+                onClick={() => changeTab('pedidos')}
+                className={`px-6 py-3 rounded-2xl font-semibold transition-all ${
+                  activeTab === 'pedidos'
+                    ? 'bg-gradient-to-r from-[#78d64b] to-[#43bb52] text-white shadow-md shadow-emerald-500/20'
+                    : 'bg-white border border-emerald-100 text-slate-700 hover:bg-emerald-50 shadow-sm'
+                }`}
+              >
+                Pedidos
+              </button>
+              <button
+                onClick={() => changeTab('usuarios')}
+                className={`px-6 py-3 rounded-2xl font-semibold transition-all ${
+                  activeTab === 'usuarios'
+                    ? 'bg-gradient-to-r from-[#78d64b] to-[#43bb52] text-white shadow-md shadow-emerald-500/20'
+                    : 'bg-white border border-emerald-100 text-slate-700 hover:bg-emerald-50 shadow-sm'
+                }`}
+              >
+                Usuarios
+              </button>
+              <button
+                onClick={() => changeTab('alertas')}
+                className={`px-6 py-3 rounded-2xl font-semibold transition-all ${
+                  activeTab === 'alertas'
+                    ? 'bg-gradient-to-r from-[#78d64b] to-[#43bb52] text-white shadow-md shadow-emerald-500/20'
+                    : 'bg-white border border-emerald-100 text-slate-700 hover:bg-emerald-50 shadow-sm'
+                }`}
+              >
+                Alertas
+              </button>
             </div>
           </div>
-        </div>
-
-        {/* Tabs */}
-        <div className="flex flex-wrap gap-3 mb-8">
-          <button
-            onClick={() => changeTab('estadisticas')}
-            className={`px-6 py-3 rounded-lg font-semibold transition-all ${
-              activeTab === 'estadisticas'
-                ? 'bg-gradient-to-r from-red-500 to-pink-600 text-white shadow-lg shadow-red-500/40'
-                : 'bg-white/10 backdrop-blur-sm border border-white/15 text-slate-700 hover:bg-white/20'
-            }`}
-          >
-            📊 Estadísticas
-          </button>
-          <button
-            onClick={() => changeTab('pedidos')}
-            className={`px-6 py-3 rounded-lg font-semibold transition-all ${
-              activeTab === 'pedidos'
-                ? 'bg-gradient-to-r from-orange-500 to-red-600 text-white shadow-lg shadow-orange-500/40'
-                : 'bg-white/10 backdrop-blur-sm border border-white/15 text-slate-700 hover:bg-white/20'
-            }`}
-          >
-            📋 Todos los Pedidos
-          </button>
-          <button
-            onClick={() => changeTab('usuarios')}
-            className={`px-6 py-3 rounded-lg font-semibold transition-all ${
-              activeTab === 'usuarios'
-                ? 'bg-gradient-to-r from-yellow-500 to-orange-600 text-white shadow-lg shadow-yellow-500/40'
-                : 'bg-white/10 backdrop-blur-sm border border-white/15 text-slate-700 hover:bg-white/20'
-            }`}
-          >
-            👥 Gestión de Usuarios
-          </button>
         </div>
 
         {/* ESTADÍSTICAS TAB */}
         {activeTab === 'estadisticas' && (
           <div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-10">
-              {/* Total Pedidos */}
-              <div className="group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-[0_8px_32px_rgba(59,130,246,0.08)] border border-white/15 p-6 hover:border-blue-500/40 hover:shadow-xl hover:shadow-blue-500/20 hover:transform hover:scale-[1.02] transition-all duration-300 relative overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-blue-500/0 to-blue-500/0 group-hover:from-blue-500/5 group-hover:to-transparent transition-all duration-300 pointer-events-none"></div>
-                <div className="flex items-center justify-between relative z-10">
+            <ReportPanel
+              title="Reportes de jefatura y trazabilidad"
+              subtitle="Visualiza pedidos, consumo aproximado por producto y actividad reciente."
+              primaryData={reportPrimaryData}
+              secondaryData={reportSecondaryData}
+              activity={activityItems}
+              onExportExcel={handleExportarPedidosExcel}
+              onExportPdf={handleExportarPedidosPdf}
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6 mb-10">
+              <div className="rounded-[20px] bg-gradient-to-r from-blue-500 to-blue-600 text-white p-5 shadow-lg">
+                <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-xs md:text-sm font-semibold text-blue-600 mb-2 uppercase tracking-wide">Total Pedidos</p>
-                    <p className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-blue-400 to-blue-600 bg-clip-text text-transparent">{stats.totalPedidos}</p>
+                    <p className="text-sm font-semibold text-white/90">Total Pedidos</p>
+                    <p className="text-4xl font-bold mt-2">{stats.totalPedidos}</p>
                   </div>
-                  <div className="p-3 bg-gradient-to-br from-blue-500/20 to-blue-500/10 rounded-xl">
-                    <BarChart3 className="w-6 h-6 text-blue-500" />
+                  <div className="p-3 rounded-xl bg-white/15">
+                    <BarChart3 className="w-6 h-6 text-white" />
                   </div>
                 </div>
               </div>
-
-              {/* Aprobados */}
-              <div className="group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-[0_8px_32px_rgba(34,197,94,0.08)] border border-white/15 p-6 hover:border-emerald-500/40 hover:shadow-xl hover:shadow-emerald-500/20 hover:transform hover:scale-[1.02] transition-all duration-300 relative overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-emerald-500/0 to-emerald-500/0 group-hover:from-emerald-500/5 group-hover:to-transparent transition-all duration-300 pointer-events-none"></div>
-                <div className="flex items-center justify-between relative z-10">
+              <div className="rounded-[20px] bg-gradient-to-r from-red-500 to-rose-500 text-white p-5 shadow-lg">
+                <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-xs md:text-sm font-semibold text-emerald-600 mb-2 uppercase tracking-wide">Aprobados</p>
-                    <p className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-emerald-400 to-teal-600 bg-clip-text text-transparent">{stats.aprobados}</p>
+                    <p className="text-sm font-semibold text-white/90">Rechazados</p>
+                    <p className="text-4xl font-bold mt-2">{stats.rechazados}</p>
                   </div>
-                  <div className="p-3 bg-gradient-to-br from-emerald-500/20 to-teal-500/10 rounded-xl">
-                    <TrendingUp className="w-6 h-6 text-emerald-500" />
+                  <div className="p-3 rounded-xl bg-white/15">
+                    <AlertCircle className="w-6 h-6 text-white" />
                   </div>
                 </div>
               </div>
-
-              {/* Rechazados */}
-              <div className="group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-[0_8px_32px_rgba(244,63,94,0.08)] border border-white/15 p-6 hover:border-rose-500/40 hover:shadow-xl hover:shadow-rose-500/20 hover:transform hover:scale-[1.02] transition-all duration-300 relative overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-rose-500/0 to-rose-500/0 group-hover:from-rose-500/5 group-hover:to-transparent transition-all duration-300 pointer-events-none"></div>
-                <div className="flex items-center justify-between relative z-10">
+              <div className="rounded-[20px] bg-gradient-to-r from-amber-400 to-orange-500 text-white p-5 shadow-lg">
+                <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-xs md:text-sm font-semibold text-rose-600 mb-2 uppercase tracking-wide">Rechazados</p>
-                    <p className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-rose-400 to-red-600 bg-clip-text text-transparent">{stats.rechazados}</p>
+                    <p className="text-sm font-semibold text-white/90">Pendientes</p>
+                    <p className="text-4xl font-bold mt-2">{stats.pendientes}</p>
                   </div>
-                  <div className="p-3 bg-gradient-to-br from-rose-500/20 to-red-500/10 rounded-xl">
-                    <AlertCircle className="w-6 h-6 text-rose-500" />
+                  <div className="p-3 rounded-xl bg-white/15">
+                    <TrendingUp className="w-6 h-6 text-white" />
                   </div>
                 </div>
               </div>
-
-              {/* Tasa de Aprobación */}
-              <div className="group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-[0_8px_32px_rgba(168,85,247,0.08)] border border-white/15 p-6 hover:border-purple-500/40 hover:shadow-xl hover:shadow-purple-500/20 hover:transform hover:scale-[1.02] transition-all duration-300 relative overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-purple-500/0 to-purple-500/0 group-hover:from-purple-500/5 group-hover:to-transparent transition-all duration-300 pointer-events-none"></div>
-                <div className="flex items-center justify-between relative z-10">
+              <div className="rounded-[20px] bg-gradient-to-r from-lime-500 to-green-600 text-white p-5 shadow-lg">
+                <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-xs md:text-sm font-semibold text-purple-600 mb-2 uppercase tracking-wide">Tasa Aprobación</p>
-                    <p className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-purple-400 to-pink-600 bg-clip-text text-transparent">{stats.tasaAprobacion}%</p>
+                    <p className="text-sm font-semibold text-white/90">Aprobación</p>
+                    <p className="text-4xl font-bold mt-2">{stats.tasaAprobacion}%</p>
                   </div>
-                  <div className="p-3 bg-gradient-to-br from-purple-500/20 to-pink-500/10 rounded-xl">
-                    <BarChart3 className="w-6 h-6 text-purple-500" />
+                  <div className="p-3 rounded-xl bg-white/15">
+                    <BarChart3 className="w-6 h-6 text-white" />
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Segunda fila de estadísticas */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 mb-10">
-              {/* Total Usuarios */}
-              <div className="group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-[0_8px_32px_rgba(59,130,246,0.08)] border border-white/15 p-6 hover:border-cyan-500/40 hover:shadow-xl hover:shadow-cyan-500/20 hover:transform hover:scale-[1.02] transition-all duration-300 relative overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-cyan-500/0 to-cyan-500/0 group-hover:from-cyan-500/5 group-hover:to-transparent transition-all duration-300 pointer-events-none"></div>
-                <div className="flex items-center justify-between relative z-10">
-                  <div>
-                    <p className="text-xs md:text-sm font-semibold text-cyan-600 mb-2 uppercase tracking-wide">Total Usuarios</p>
-                    <p className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-cyan-400 to-blue-600 bg-clip-text text-transparent">{stats.totalUsuarios}</p>
-                  </div>
-                  <div className="p-3 bg-gradient-to-br from-cyan-500/20 to-blue-500/10 rounded-xl">
-                    <Users className="w-6 h-6 text-cyan-500" />
-                  </div>
-                </div>
+              <div className="rounded-[20px] bg-white border border-emerald-100 p-5 shadow-[0_10px_30px_rgba(34,197,94,0.08)]">
+                <p className="text-sm font-semibold text-slate-500">Usuarios registrados</p>
+                <p className="text-3xl font-bold text-slate-800 mt-2">{stats.totalUsuarios}</p>
               </div>
-
-              {/* Usuarios con Rechazos */}
-              <div className="group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-[0_8px_32px_rgba(244,63,94,0.08)] border border-white/15 p-6 hover:border-red-500/40 hover:shadow-xl hover:shadow-red-500/20 hover:transform hover:scale-[1.02] transition-all duration-300 relative overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-red-500/0 to-red-500/0 group-hover:from-red-500/5 group-hover:to-transparent transition-all duration-300 pointer-events-none"></div>
-                <div className="flex items-center justify-between relative z-10">
-                  <div>
-                    <p className="text-xs md:text-sm font-semibold text-red-600 mb-2 uppercase tracking-wide">Con Rechazos</p>
-                    <p className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-red-400 to-pink-600 bg-clip-text text-transparent">{stats.usuariosConRechazos}</p>
-                  </div>
-                  <div className="p-3 bg-gradient-to-br from-red-500/20 to-pink-500/10 rounded-xl">
-                    <AlertCircle className="w-6 h-6 text-red-500" />
-                  </div>
-                </div>
+              <div className="rounded-[20px] bg-white border border-emerald-100 p-5 shadow-[0_10px_30px_rgba(34,197,94,0.08)]">
+                <p className="text-sm font-semibold text-slate-500">Usuarios con rechazos</p>
+                <p className="text-3xl font-bold text-slate-800 mt-2">{stats.usuariosConRechazos}</p>
               </div>
-
-              {/* Tasa de Rechazo */}
-              <div className="group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-[0_8px_32px_rgba(249,115,22,0.08)] border border-white/15 p-6 hover:border-orange-500/40 hover:shadow-xl hover:shadow-orange-500/20 hover:transform hover:scale-[1.02] transition-all duration-300 relative overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-orange-500/0 to-orange-500/0 group-hover:from-orange-500/5 group-hover:to-transparent transition-all duration-300 pointer-events-none"></div>
-                <div className="flex items-center justify-between relative z-10">
-                  <div>
-                    <p className="text-xs md:text-sm font-semibold text-orange-600 mb-2 uppercase tracking-wide">Tasa Rechazo</p>
-                    <p className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-orange-400 to-red-600 bg-clip-text text-transparent">{stats.tasaRechazo}%</p>
-                  </div>
-                  <div className="p-3 bg-gradient-to-br from-orange-500/20 to-red-500/10 rounded-xl">
-                    <TrendingUp className="w-6 h-6 text-orange-500" />
-                  </div>
-                </div>
+              <div className="rounded-[20px] bg-white border border-emerald-100 p-5 shadow-[0_10px_30px_rgba(34,197,94,0.08)]">
+                <p className="text-sm font-semibold text-slate-500">Tasa de rechazo</p>
+                <p className="text-3xl font-bold text-slate-800 mt-2">{stats.tasaRechazo}%</p>
               </div>
             </div>
           </div>
@@ -583,7 +602,7 @@ const JefeSuperiorDashboard = () => {
         {/* PEDIDOS TAB */}
         {activeTab === 'pedidos' && (
           <div>
-            <div className="bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-[0_8px_32px_rgba(34,197,94,0.08)] border border-white/15 p-5 md:p-6 mb-8">
+            <div className="bg-white rounded-[24px] border border-emerald-100 shadow-[0_10px_30px_rgba(34,197,94,0.08)] p-5 md:p-6 mb-8">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6">
                 <div className="flex-1 max-w-sm">
                   <div className="relative">
@@ -593,7 +612,7 @@ const JefeSuperiorDashboard = () => {
                       placeholder="Buscar pedido o solicitante..."
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
-                      className="w-full pl-10 pr-4 py-3 bg-white/50 backdrop-blur-sm border border-white/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400/50 focus:border-transparent text-sm transition-all hover:bg-white/60"
+                      className="w-full pl-10 pr-4 py-3 bg-[#f8fff7] border border-emerald-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-300 text-sm transition-all"
                     />
                   </div>
                 </div>
@@ -602,7 +621,7 @@ const JefeSuperiorDashboard = () => {
                     <select
                       value={filterStatus}
                       onChange={(e) => setFilterStatus(e.target.value)}
-                      className="appearance-none bg-white/50 backdrop-blur-sm border border-white/20 rounded-lg px-4 py-3 pr-10 focus:outline-none focus:ring-2 focus:ring-orange-400/50 cursor-pointer text-sm w-full transition-all hover:bg-white/60"
+                      className="appearance-none bg-[#f8fff7] border border-emerald-100 rounded-xl px-4 py-3 pr-10 focus:outline-none focus:ring-2 focus:ring-emerald-300 cursor-pointer text-sm w-full transition-all"
                     >
                       <option value="todos">Todos los estados</option>
                       <option value="aprobado">Aprobado</option>
@@ -611,16 +630,28 @@ const JefeSuperiorDashboard = () => {
                     </select>
                     <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                   </div>
+                  <input
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                    className="bg-[#f8fff7] border border-emerald-100 rounded-xl px-4 py-3 text-sm"
+                  />
+                  <input
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                    className="bg-[#f8fff7] border border-emerald-100 rounded-xl px-4 py-3 text-sm"
+                  />
                   <button
-                    onClick={handleExportarPedidos}
-                    className="px-5 py-3 bg-gradient-to-r from-orange-600/20 to-orange-600/10 hover:from-orange-600/30 hover:to-orange-600/20 text-orange-700 rounded-lg transition-all font-semibold shadow-sm hover:shadow-md text-sm whitespace-nowrap border border-orange-500/20 hover:border-orange-500/40"
+                    onClick={handleExportarPedidosExcel}
+                    className="px-5 py-3 bg-white border border-emerald-100 text-slate-700 rounded-xl transition-all font-semibold shadow-sm text-sm whitespace-nowrap hover:bg-emerald-50"
                   >
                     <Download className="w-4 h-4 inline mr-2" />
                     Exportar
                   </button>
                   <button
                     onClick={handleNuevoPedido}
-                    className="px-5 py-3 bg-gradient-to-r from-orange-500 to-red-600 text-white rounded-lg transition-all font-semibold shadow-lg shadow-orange-500/30 text-sm whitespace-nowrap"
+                    className="px-5 py-3 bg-gradient-to-r from-[#78d64b] to-[#43bb52] text-white rounded-xl transition-all font-semibold shadow-md shadow-emerald-500/20 text-sm whitespace-nowrap"
                   >
                     <Plus className="w-4 h-4 inline mr-2" />
                     Nuevo pedido
@@ -629,10 +660,10 @@ const JefeSuperiorDashboard = () => {
               </div>
             </div>
 
-            <div className="bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-lg shadow-orange-500/10 border border-white/15 overflow-hidden">
+            <div className="bg-white rounded-xl border border-emerald-100 shadow-md overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full">
-                  <thead className="bg-gradient-to-r from-orange-500/15 via-red-500/10 to-red-500/15 backdrop-blur-md border-b border-orange-500/30">
+                  <thead className="bg-[#f6fff2] border-b border-emerald-100">
                     <tr>
                       <th className="text-left py-4 px-5 font-bold text-xs uppercase tracking-wider text-orange-700">Código</th>
                       <th className="text-left py-4 px-5 font-bold text-xs uppercase tracking-wider text-orange-700">Solicitante</th>
@@ -661,6 +692,11 @@ const JefeSuperiorDashboard = () => {
                         </td>
                         <td className="py-5 px-5">
                           <p className="text-slate-600 text-sm">{pedido.producto}</p>
+                          {pedido.evaluacion_seguridad?.reactivoCritico && (
+                            <span className="inline-flex mt-2 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-700 border border-amber-300">
+                              Solicitud restringida
+                            </span>
+                          )}
                         </td>
                         <td className="py-5 px-5 text-center">
                           <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg font-bold text-sm bg-blue-100 text-blue-700">
@@ -706,9 +742,78 @@ const JefeSuperiorDashboard = () => {
           </div>
         )}
 
+        {activeTab === 'alertas' && (
+          <div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+              <div className="rounded-2xl border border-rose-200 bg-white/80 p-5 shadow-sm">
+                <p className="text-sm font-semibold text-rose-600 uppercase">Total alertas</p>
+                <p className="text-3xl font-bold text-slate-900 mt-2">{statsAlertas.total}</p>
+              </div>
+              <div className="rounded-2xl border border-amber-200 bg-white/80 p-5 shadow-sm">
+                <p className="text-sm font-semibold text-amber-600 uppercase">Nuevas</p>
+                <p className="text-3xl font-bold text-slate-900 mt-2">{statsAlertas.nuevas}</p>
+              </div>
+              <div className="rounded-2xl border border-indigo-200 bg-white/80 p-5 shadow-sm">
+                <p className="text-sm font-semibold text-indigo-600 uppercase">Prioridad alta</p>
+                <p className="text-3xl font-bold text-slate-900 mt-2">{statsAlertas.altas}</p>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-emerald-100 shadow-md overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead className="bg-[#f6fff2] border-b border-emerald-100">
+                    <tr>
+                      <th className="text-left py-4 px-5 font-bold text-xs uppercase tracking-wider text-red-700">Alerta</th>
+                      <th className="text-left py-4 px-5 font-bold text-xs uppercase tracking-wider text-red-700">Remitente</th>
+                      <th className="text-center py-4 px-5 font-bold text-xs uppercase tracking-wider text-red-700">Prioridad</th>
+                      <th className="text-center py-4 px-5 font-bold text-xs uppercase tracking-wider text-red-700">Estado</th>
+                      <th className="text-center py-4 px-5 font-bold text-xs uppercase tracking-wider text-red-700">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-red-500/10">
+                    {alertas.length === 0 ? (
+                      <tr>
+                        <td colSpan="5" className="py-16 text-center text-slate-600 font-medium">No hay alertas registradas</td>
+                      </tr>
+                    ) : alertas.map((alerta) => (
+                      <tr key={alerta.id} className="group hover:bg-red-500/5 transition-all duration-200">
+                        <td className="py-5 px-5">
+                          <p className="font-bold text-slate-900 text-sm">{alerta.titulo}</p>
+                          <p className="text-xs text-slate-500 mt-1">{alerta.descripcion}</p>
+                        </td>
+                        <td className="py-5 px-5 text-sm text-slate-600">{alerta.remitente}</td>
+                        <td className="py-5 px-5 text-center">
+                          <span className={`inline-flex px-3 py-1 rounded-full text-xs font-bold border ${alerta.prioridad === 'alta' ? 'bg-rose-100 text-rose-700 border-rose-300' : alerta.prioridad === 'media' ? 'bg-amber-100 text-amber-700 border-amber-300' : 'bg-emerald-100 text-emerald-700 border-emerald-300'}`}>
+                            {alerta.prioridad}
+                          </span>
+                        </td>
+                        <td className="py-5 px-5 text-center">
+                          <span className={`inline-flex px-3 py-1 rounded-full text-xs font-bold border ${alerta.estado === 'resuelta' ? 'bg-emerald-100 text-emerald-700 border-emerald-300' : 'bg-blue-100 text-blue-700 border-blue-300'}`}>
+                            {alerta.estado}
+                          </span>
+                        </td>
+                        <td className="py-5 px-5 text-center">
+                          <button
+                            onClick={() => handleResolverAlerta(alerta.id)}
+                            disabled={alerta.estado === 'resuelta'}
+                            className="px-3 py-2 rounded-lg bg-gradient-to-r from-red-500 to-orange-600 text-white text-xs font-semibold disabled:opacity-50"
+                          >
+                            Cerrar
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
         {activeTab === 'usuarios' && (
           <div>
-            <div className="bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-lg shadow-yellow-500/10 border border-white/15 p-5 md:p-6 mb-8">
+            <div className="bg-white rounded-[24px] border border-emerald-100 shadow-[0_10px_30px_rgba(34,197,94,0.08)] p-5 md:p-6 mb-8">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6">
                 <div className="flex-1 max-w-sm">
                   <div className="relative">
@@ -718,13 +823,13 @@ const JefeSuperiorDashboard = () => {
                       placeholder="Buscar usuario..."
                       value={userSearchTerm}
                       onChange={(e) => setUserSearchTerm(e.target.value)}
-                      className="w-full pl-10 pr-4 py-3 bg-white/50 backdrop-blur-sm border border-white/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-yellow-400/50 focus:border-transparent text-sm transition-all hover:bg-white/60"
+                      className="w-full pl-10 pr-4 py-3 bg-[#f8fff7] border border-emerald-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-300 text-sm transition-all"
                     />
                   </div>
                 </div>
                 <button
                   onClick={handleNuevoUsuario}
-                  className="px-5 py-3 bg-gradient-to-r from-yellow-500 to-orange-600 text-white rounded-lg transition-all font-semibold shadow-lg shadow-yellow-500/30 text-sm whitespace-nowrap"
+                  className="px-5 py-3 bg-gradient-to-r from-[#78d64b] to-[#43bb52] text-white rounded-xl transition-all font-semibold shadow-md shadow-emerald-500/20 text-sm whitespace-nowrap"
                 >
                   <Plus className="w-4 h-4 inline mr-2" />
                   Nuevo usuario
@@ -732,10 +837,10 @@ const JefeSuperiorDashboard = () => {
               </div>
             </div>
 
-            <div className="bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-lg shadow-yellow-500/10 border border-white/15 overflow-hidden">
+            <div className="bg-white rounded-xl border border-emerald-100 shadow-md overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full">
-                  <thead className="bg-gradient-to-r from-yellow-500/15 via-orange-500/10 to-orange-500/15 backdrop-blur-md border-b border-yellow-500/30">
+                  <thead className="bg-[#f6fff2] border-b border-emerald-100">
                     <tr>
                       <th className="text-left py-4 px-5 font-bold text-xs uppercase tracking-wider text-yellow-700">Nombre</th>
                       <th className="text-left py-4 px-5 font-bold text-xs uppercase tracking-wider text-yellow-700">Email</th>
@@ -948,7 +1053,7 @@ const JefeSuperiorDashboard = () => {
                 </button>
                 <button
                   onClick={handleGuardarPedido}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 text-white font-semibold shadow-lg shadow-orange-500/30 hover:shadow-xl transition-all"
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#78d64b] to-[#43bb52] text-white font-semibold shadow-md shadow-emerald-500/20 hover:shadow-xl transition-all"
                 >
                   {selectedPedido ? 'Guardar cambios' : 'Crear pedido'}
                 </button>
@@ -1033,7 +1138,7 @@ const JefeSuperiorDashboard = () => {
                 </button>
                 <button
                   onClick={handleGuardarUsuario}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-yellow-500 to-orange-600 text-white font-semibold shadow-lg shadow-yellow-500/30 hover:shadow-xl transition-all"
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#78d64b] to-[#43bb52] text-white font-semibold shadow-md shadow-emerald-500/20 hover:shadow-xl transition-all"
                 >
                   {selectedUsuario ? 'Guardar cambios' : 'Crear usuario'}
                 </button>

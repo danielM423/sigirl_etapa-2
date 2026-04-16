@@ -1,7 +1,8 @@
 import { useState, useContext } from "react";
+import { toast } from "react-toastify";
 import api from "../services/api";
 import { useNavigate } from "react-router-dom";
-import { UserContext } from "../context/UserContext";
+import { UserContext } from "../context/AuthContext";
 import { Eye, EyeOff } from "lucide-react";
 
 function Login() {
@@ -14,11 +15,18 @@ function Login() {
   const { setUser, setRole } = useContext(UserContext);
 
   const handleLogin = () => {
-    // Limpia mensajes de error previos antes de intentar autenticar.
     setError("");
+
+    if (!username.trim() || !password.trim()) {
+      setError("Completa usuario y contraseña");
+      toast.error("Completa usuario y contraseña");
+      return;
+    }
+
     api.post("token/", { username, password })
       .then(res => {
         console.log("✅ Login exitoso");
+        toast.success("Inicio de sesión exitoso");
 
         // Intenta obtener el rol desde la respuesta del backend.
         // Si no viene, usa el mapa guardado en localStorage como respaldo.
@@ -35,10 +43,10 @@ function Login() {
         }
 
         localStorage.setItem("token", res.data.access || res.data.token || "authenticated");
-        localStorage.setItem("username", username);
+        localStorage.setItem("username", res.data?.username || username);
         localStorage.setItem("role", userRole);
 
-        setUser({ username, role: userRole });
+        setUser({ ...res.data, username: res.data?.username || username, role: userRole });
         setRole(userRole);
         
         setTimeout(() => {
@@ -54,6 +62,7 @@ function Login() {
       .catch(err => {
         console.error("❌ Error en login:", err);
         setError("Credenciales incorrectas");
+        toast.error("Credenciales incorrectas");
       });
   };
 
@@ -81,7 +90,7 @@ function Login() {
         {/* Card */}
         <div className="bg-gradient-to-br from-white/95 to-white/90 backdrop-blur-2xl rounded-2xl shadow-2xl shadow-emerald-500/10 border border-white/20 p-8 hover:border-emerald-500/20 transition-all duration-300">
           <h2 className="text-2xl font-bold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent mb-1">Bienvenido</h2>
-          <p className="text-slate-500 text-sm mb-8">Inicia sesión para continuar</p>
+          <p className="text-slate-500 text-sm mb-8">Ingresa con tu cuenta para acceder a tu panel.</p>
 
           {error && (
             <div className="bg-gradient-to-r from-rose-50 to-pink-50 backdrop-blur-sm border border-rose-200/50 rounded-xl p-4 mb-6 flex items-start gap-3 shadow-sm shadow-rose-500/10">
@@ -90,49 +99,44 @@ function Login() {
             </div>
           )}
 
-          {/* Demo credentials info */}
-          <div className="bg-gradient-to-r from-blue-50 to-cyan-50 backdrop-blur-sm border border-blue-200/50 rounded-xl p-4 mb-6 shadow-sm shadow-blue-500/10">
-            <p className="text-blue-700 text-xs font-bold mb-2 uppercase tracking-wide">📌 Credenciales de Demo:</p>
-            <div className="space-y-1.5 text-blue-600 text-xs">
-              <p><strong>Usuario:</strong> admin | <strong>Contraseña:</strong> demo</p>
-              <p><strong>Usuario:</strong> jefe | <strong>Contraseña:</strong> demo</p>
-              <p><strong>Usuario:</strong> user | <strong>Contraseña:</strong> demo</p>
-            </div>
-          </div>
 
-          <div className="space-y-4 mb-6">
-            <div>
-              <label className="block text-sm font-bold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent mb-2 uppercase tracking-wide">Usuario</label>
-              <input 
-                placeholder="Tu usuario" 
-                value={username}
-                onChange={e => setUsername(e.target.value)}
-                onKeyPress={handleKeyPress}
-                className="w-full px-4 py-3 bg-white/50 backdrop-blur-sm border border-white/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400/50 focus:border-transparent text-sm transition-all hover:bg-white/60 placeholder-slate-400"
-              />
-            </div>
-            
-            <div>
-              <label className="block text-sm font-bold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent mb-2 uppercase tracking-wide">Contraseña</label>
-              <div className="relative group">
-                <input 
-                  type={showPassword ? "text" : "password"} 
-                  placeholder="Tu contraseña" 
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  onKeyPress={handleKeyPress}
-                  className="w-full px-4 py-3 bg-white/50 backdrop-blur-sm border border-white/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400/50 focus:border-transparent text-sm transition-all hover:bg-white/60 pr-10 placeholder-slate-400"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-600 transition-colors"
-                >
-                  {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                </button>
-              </div>
-            </div>
-          </div>
+          <div className="space-y-6 mb-8">
+                  <div>
+                    <label className="block text-sm font-bold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent mb-3 uppercase tracking-wide">
+                      Usuario
+                    </label>
+                    <input 
+                      placeholder="Tu usuario" 
+                      value={username}
+                      onChange={e => setUsername(e.target.value)}
+                      onKeyPress={handleKeyPress}
+                      className="w-full px-4 py-3 bg-white/50 backdrop-blur-sm border border-white/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400/50 focus:border-transparent text-sm transition-all hover:bg-white/60 placeholder-slate-400"
+                    />
+                  </div>
+                  
+                  <div>
+                    <label className="block text-sm font-bold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent mb-3 uppercase tracking-wide">
+                      Contraseña
+                    </label>
+                    <div className="relative group">
+                      <input 
+                        type={showPassword ? "text" : "password"} 
+                        placeholder="Tu contraseña" 
+                        value={password}
+                        onChange={e => setPassword(e.target.value)}
+                        onKeyPress={handleKeyPress}
+                        className="w-full px-4 py-3 bg-white/50 backdrop-blur-sm border border-white/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400/50 focus:border-transparent text-sm transition-all hover:bg-white/60 pr-10 placeholder-slate-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-600 transition-colors"
+                      >
+                        {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
 
           <button 
             onClick={handleLogin}

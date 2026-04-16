@@ -1,7 +1,9 @@
 import { useState, useContext } from "react";
+import { toast } from "react-toastify";
 import api from "../services/api";
 import { useNavigate } from "react-router-dom";
-import { UserContext } from "../context/UserContext";
+import { UserContext } from "../context/AuthContext";
+import { loadSigirlCollections, saveSigirlCollections } from "../utils/sigirlStorage";
 import { Mail, Lock, User, Eye, EyeOff, CheckCircle, AlertCircle, Building2 } from "lucide-react";
 
 function Register() {
@@ -167,9 +169,23 @@ function Register() {
       localStorage.setItem("role", normalizedRole);
       localStorage.setItem("token", response.data?.access || response.data?.token || "registered");
 
-      setUser({ username: form.username, role: normalizedRole });
+      const { usuarios } = loadSigirlCollections();
+      const usuariosActualizados = [
+        {
+          id: Date.now(),
+          nombre: `${form.firstName} ${form.lastName}`.trim() || form.username,
+          email: form.email,
+          departamento: form.department,
+          rol: normalizedRole,
+        },
+        ...usuarios.filter((usuario) => usuario.email.toLowerCase() !== form.email.toLowerCase()),
+      ];
+      saveSigirlCollections({ usuarios: usuariosActualizados });
+
+      setUser({ ...response.data, username: form.username, role: normalizedRole });
       setRole(normalizedRole);
       setSuccess(true);
+      toast.success("Cuenta creada correctamente");
 
       // Redireccionar según el rol
       setTimeout(() => {
@@ -182,12 +198,13 @@ function Register() {
         navigate(redirectPath);
       }, 1500);
     } catch (err) {
-      setError(
+      const errorMessage =
         err.response?.data?.error ||
         err.response?.data?.username?.[0] ||
         err.response?.data?.email?.[0] ||
-        "Error al registrar usuario"
-      );
+        "Error al registrar usuario";
+      setError(errorMessage);
+      toast.error(errorMessage);
       setLoading(false);
     }
   };

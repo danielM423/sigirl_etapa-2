@@ -1,38 +1,107 @@
-import { createContext, useState, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import api from "../services/api";
+import { UserContext } from "./AuthContext";
 
-// Contexto global de autenticación.
-// Desde aquí se comparte el usuario logueado y su rol en toda la app.
-export const UserContext = createContext();
+const SESSION_USER_KEY = "sigirl_user";
 
-export function UserProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [role, setRole] = useState(null); // 'usuario', 'admin', 'jefe_superior'
-
-  useEffect(() => {
-    // Al cargar la aplicación, se intenta reconstruir la sesión
-    // usando los datos guardados en localStorage.
-    const token = localStorage.getItem("token");
-    const username = localStorage.getItem("username");
-    const userRole = localStorage.getItem("role"); // 'usuario', 'admin', 'jefe_superior'
-
-    if (token && username && userRole) {
-      setUser({ username });
-      setRole(userRole);
-    }
-  }, []);
-
-  const logout = () => {
-    // Cierra la sesión tanto en memoria como en el navegador.
-    setUser(null);
-    setRole(null);
+const persistSession = (nextSession) => {
+  if (!nextSession?.user || !nextSession?.role) {
     localStorage.removeItem("token");
     localStorage.removeItem("username");
     localStorage.removeItem("role");
-  };
+    localStorage.removeItem(SESSION_USER_KEY);
+    return;
+  }
 
-  return (
-    <UserContext.Provider value={{ user, role, setUser, setRole, logout }}>
-      {children}
-    </UserContext.Provider>
-  );
+  localStorage.setItem("username", nextSession.user.username || "");
+  localStorage.setItem("role", nextSession.role);
+  localStorage.setItem(SESSION_USER_KEY, JSON.stringify(nextSession.user));
+};
+
+const getStoredSession = () => {
+  const token = localStorage.getItem("token");
+  const username = localStorage.getItem("username");
+  const storedRole = localStorage.getItem("role");
+  const storedUser = JSON.parse(localStorage.getItem(SESSION_USER_KEY) || "null");
+
+  if (!token || !username || !storedRole) {
+    return { user: null, role: null };
+  }
+
+  return {
+    user: storedUser || { username, role: storedRole },
+    role: storedRole,
+  };
+};
+
+export function UserProvider({ children }) {
+  const [session, setSession] = useState(() => getStoredSession());
+
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+    if (!token) return;
+
+    let active = true;
+
+    api.get("auth/profile/")
+      .then(({ data }) => {
+        if (!active) return;
+        setSession((prev) => {
+          const nextSession = {
+            user: data,
+            role: data.role || prev.role,
+          };
+          persistSession(nextSession);
+          return nextSession;
+        });
+      })
+      .catch(() => {
+        // Si el perfil no se puede cargar, conservamos la sesión local.
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const setUser = useCallback((nextUser) => {
+    setSession((prev) => {
+      const mergedUser = { ...(prev.user || {}), ...(nextUser || {}) };
+      const nextSession = {
+        user: mergedUser,
+        role: nextUser?.role || prev.role,
+      };
+      persistSession(nextSession);
+      return nextSession;
+    });
+  }, []);
+
+  const setRole = useCallback((nextRole) => {
+    setSession((prev) => {
+      const nextSession = {
+        ...prev,
+        role: nextRole,
+        user: prev.user ? { ...prev.user, role: nextRole } : prev.user,
+      };
+      persistSession(nextSession);
+      return nextSession;
+    });
+  }, []);
+
+  const logout = useCallback(() => {
+    setSession({ user: null, role: null });
+    persistSession({ user: null, role: null });
+  }, []);
+
+  const value = useMemo(() => ({
+    user: session.user,
+    role: session.role,
+    isAdmin: session.role === "admin",
+    isJefe: session.role === "jefe",
+    setUser,
+    setRole,
+    logout,
+  }), [session, setUser, setRole, logout]);
+
+  return <UserContext.Provider value={value}>{children}</UserContext.Provider>;
 }

@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
+import { toast } from 'react-toastify';
 import { Search, ChevronDown, Plus, User, Eye, CheckCircle2, XCircle, ShoppingCart, Clock, AlertCircle } from 'lucide-react';
 import Layout from '../components/Layout';
+import { loadSigirlCollections, saveSigirlCollections } from '../utils/sigirlStorage';
 
 const Pedidos = () => {
   const [pedidos, setPedidos] = useState([]);
@@ -18,62 +20,15 @@ const Pedidos = () => {
   });
 
   useEffect(() => {
-    const mockData = [
-      { 
-        id: 1, 
-        codigo: 'PED-2024-001',
-        producto: 'Alcohol etílico', 
-        cantidad: 10, 
-        solicitante: 'Dr. García',
-        departamento: 'Laboratorio A',
-        estado: 'pendiente',
-        prioridad: 'alta',
-        fecha_solicitud: '2024-04-14',
-        fecha_entrega: null,
-        observaciones: 'Urgente para experimento de mañana'
-      },
-      { 
-        id: 2, 
-        codigo: 'PED-2024-002',
-        producto: 'Guantes nitrilo', 
-        cantidad: 5, 
-        solicitante: 'Dra. López',
-        departamento: 'Laboratorio B',
-        estado: 'aprobado',
-        prioridad: 'media',
-        fecha_solicitud: '2024-04-13',
-        fecha_entrega: '2024-04-15',
-        observaciones: ''
-      },
-      { 
-        id: 3, 
-        codigo: 'PED-2024-003',
-        producto: 'Metanol', 
-        cantidad: 2, 
-        solicitante: 'Ing. Martínez',
-        departamento: 'Química Orgánica',
-        estado: 'entregado',
-        prioridad: 'baja',
-        fecha_solicitud: '2024-04-10',
-        fecha_entrega: '2024-04-12',
-        observaciones: ''
-      },
-      { 
-        id: 4, 
-        codigo: 'PED-2024-004',
-        producto: 'Ácido sulfúrico', 
-        cantidad: 1, 
-        solicitante: 'Dr. Hernández',
-        departamento: 'Laboratorio A',
-        estado: 'rechazado',
-        prioridad: 'alta',
-        fecha_solicitud: '2024-04-14',
-        fecha_entrega: null,
-        observaciones: 'Stock insuficiente'
-      },
-    ];
-    setPedidos(mockData);
-    setLoading(false);
+    const hydrate = () => {
+      const { pedidos: pedidosStore } = loadSigirlCollections();
+      setPedidos(pedidosStore);
+      setLoading(false);
+    };
+
+    hydrate();
+    window.addEventListener('sigirl-data-updated', hydrate);
+    return () => window.removeEventListener('sigirl-data-updated', hydrate);
   }, []);
 
   const getEstadoBadge = (estado) => {
@@ -135,10 +90,24 @@ const Pedidos = () => {
     return matchesSearch && matchesFilter;
   });
 
+  const showDetalleToast = (title, lines) => {
+    toast.info(
+      <div className="text-sm">
+        <p className="font-semibold mb-2">{title}</p>
+        <div className="space-y-1">
+          {lines.filter(Boolean).map((line, index) => (
+            <p key={`${title}-${index}`}>{line}</p>
+          ))}
+        </div>
+      </div>,
+      { autoClose: 7000, closeOnClick: false }
+    );
+  };
+
   // 🎯 FUNCIONES PARA MANEJAR PEDIDOS
   const handleGuardarPedido = () => {
     if (!formPedido.producto || !formPedido.cantidad) {
-      alert('Por favor completa todos los campos');
+      toast.error('Por favor completa todos los campos');
       return;
     }
 
@@ -157,7 +126,9 @@ const Pedidos = () => {
       observaciones: formPedido.observaciones
     };
 
-    setPedidos([...pedidos, nuevoPedido]);
+    const nuevosPedidos = [...pedidos, nuevoPedido];
+    setPedidos(nuevosPedidos);
+    saveSigirlCollections({ pedidos: nuevosPedidos });
     
     // Limpiar formulario y cerrar modal
     setFormPedido({
@@ -167,23 +138,27 @@ const Pedidos = () => {
       observaciones: ''
     });
     setShowModal(false);
-    alert('✅ Pedido creado exitosamente');
+    toast.success('Pedido creado exitosamente');
   };
 
   const handleAprobarPedido = (id) => {
-    setPedidos(pedidos.map(p => 
+    const nuevosPedidos = pedidos.map(p => 
       p.id === id ? { ...p, estado: 'aprobado', fecha_entrega: new Date().toISOString().split('T')[0] } : p
-    ));
-    alert('✅ Pedido aprobado');
+    );
+    setPedidos(nuevosPedidos);
+    saveSigirlCollections({ pedidos: nuevosPedidos });
+    toast.success('Pedido aprobado');
   };
 
   const handleRechazarPedido = (id) => {
     const motivo = prompt('¿Cuál es el motivo del rechazo?');
     if (motivo !== null) {
-      setPedidos(pedidos.map(p => 
+      const nuevosPedidos = pedidos.map(p => 
         p.id === id ? { ...p, estado: 'rechazado', observaciones: motivo } : p
-      ));
-      alert('❌ Pedido rechazado');
+      );
+      setPedidos(nuevosPedidos);
+      saveSigirlCollections({ pedidos: nuevosPedidos });
+      toast.error('Pedido rechazado');
     }
   };
 
@@ -197,81 +172,75 @@ const Pedidos = () => {
   return (
     <Layout>
       <div>
-          {/* Header */}
-          <div className="mb-10">
-            <div className="flex items-center gap-4 mb-3">
-              <div className="p-3 bg-gradient-to-br from-violet-100 to-violet-50 rounded-xl text-3xl shadow-sm">
-                🛒
-              </div>
+          <div className="mb-10 rounded-[28px] border border-white/70 bg-white/85 p-5 shadow-[0_12px_35px_rgba(34,197,94,0.10)] backdrop-blur-xl md:p-6">
+            <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
               <div>
-                <h1 className="text-3xl md:text-4xl font-bold text-slate-900">Gestión de Pedidos</h1>
-                <p className="text-slate-500 text-sm mt-1">Administra las solicitudes de materiales y reactivos de laboratorio</p>
+                <h1 className="text-[34px] font-bold text-slate-800">Pedidos generales PRO</h1>
+                <p className="text-slate-500 text-base">Consulta y administra las solicitudes de materiales y reactivos con una vista más moderna y clara.</p>
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
+                    {stats.total} pedidos
+                  </span>
+                  <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700">
+                    {stats.pendientes} pendientes
+                  </span>
+                  <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
+                    {stats.aprobados} aprobados
+                  </span>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Stats Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-10">
-            {/* Total Pedidos */}
-            <div className="group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-[0_8px_32px_rgba(34,197,94,0.08)] border border-white/15 p-6 hover:border-teal-500/40 hover:shadow-xl hover:shadow-teal-500/20 hover:transform hover:scale-[1.02] transition-all duration-300 relative overflow-hidden">
-              <div className="absolute inset-0 bg-gradient-to-br from-teal-500/0 to-teal-500/0 group-hover:from-teal-500/5 group-hover:to-transparent transition-all duration-300 pointer-events-none"></div>
-              <div className="flex items-center justify-between relative z-10">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6 mb-10">
+            <div className="rounded-[20px] bg-gradient-to-r from-blue-500 to-blue-600 text-white p-5 shadow-lg">
+              <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs md:text-sm font-semibold text-teal-600 mb-2 uppercase tracking-wide">Total Pedidos</p>
-                  <p className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-teal-400 to-cyan-600 bg-clip-text text-transparent">{stats.total}</p>
+                  <p className="text-sm font-semibold text-white/90">Total Pedidos</p>
+                  <p className="text-4xl font-bold mt-2">{stats.total}</p>
                 </div>
-                <div className="p-3 bg-gradient-to-br from-teal-500/20 to-cyan-500/10 rounded-xl">
-                  <ShoppingCart className="w-6 h-6 text-teal-500" />
+                <div className="p-3 rounded-xl bg-white/15">
+                  <ShoppingCart className="w-6 h-6 text-white" />
                 </div>
               </div>
-              <p className="text-xs text-slate-400 mt-3">En el sistema</p>
             </div>
-            {/* Pendientes */}
-            <div className="group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-[0_8px_32px_rgba(34,197,94,0.08)] border border-white/15 p-6 hover:border-amber-500/40 hover:shadow-xl hover:shadow-amber-500/20 hover:transform hover:scale-[1.02] transition-all duration-300 relative overflow-hidden">
-              <div className="absolute inset-0 bg-gradient-to-br from-amber-500/0 to-amber-500/0 group-hover:from-amber-500/5 group-hover:to-transparent transition-all duration-300 pointer-events-none"></div>
-              <div className="flex items-center justify-between relative z-10">
+            <div className="rounded-[20px] bg-gradient-to-r from-red-500 to-rose-500 text-white p-5 shadow-lg">
+              <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs md:text-sm font-semibold text-amber-600 mb-2 uppercase tracking-wide">Pendientes</p>
-                  <p className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-amber-400 to-orange-600 bg-clip-text text-transparent">{stats.pendientes}</p>
+                  <p className="text-sm font-semibold text-white/90">Pendientes</p>
+                  <p className="text-4xl font-bold mt-2">{stats.pendientes}</p>
                 </div>
-                <div className="p-3 bg-gradient-to-br from-amber-500/20 to-orange-500/10 rounded-xl">
-                  <Clock className="w-6 h-6 text-amber-500" />
+                <div className="p-3 rounded-xl bg-white/15">
+                  <Clock className="w-6 h-6 text-white" />
                 </div>
               </div>
-              <p className="text-xs text-slate-400 mt-3">Esperando aprobación</p>
             </div>
-            {/* Aprobados */}
-            <div className="group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-[0_8px_32px_rgba(34,197,94,0.08)] border border-white/15 p-6 hover:border-blue-500/40 hover:shadow-xl hover:shadow-blue-500/20 hover:transform hover:scale-[1.02] transition-all duration-300 relative overflow-hidden">
-              <div className="absolute inset-0 bg-gradient-to-br from-blue-500/0 to-blue-500/0 group-hover:from-blue-500/5 group-hover:to-transparent transition-all duration-300 pointer-events-none"></div>
-              <div className="flex items-center justify-between relative z-10">
+            <div className="rounded-[20px] bg-gradient-to-r from-amber-400 to-orange-500 text-white p-5 shadow-lg">
+              <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs md:text-sm font-semibold text-blue-600 mb-2 uppercase tracking-wide">Aprobados</p>
-                  <p className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-blue-400 to-blue-600 bg-clip-text text-transparent">{stats.aprobados}</p>
+                  <p className="text-sm font-semibold text-white/90">Aprobados</p>
+                  <p className="text-4xl font-bold mt-2">{stats.aprobados}</p>
                 </div>
-                <div className="p-3 bg-gradient-to-br from-blue-500/20 to-blue-500/10 rounded-xl">
-                  <CheckCircle2 className="w-6 h-6 text-blue-500" />
+                <div className="p-3 rounded-xl bg-white/15">
+                  <CheckCircle2 className="w-6 h-6 text-white" />
                 </div>
               </div>
-              <p className="text-xs text-slate-400 mt-3">Listos para enviar</p>
             </div>
-            {/* Entregados */}
-            <div className="group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-[0_8px_32px_rgba(34,197,94,0.08)] border border-white/15 p-6 hover:border-emerald-500/40 hover:shadow-xl hover:shadow-emerald-500/20 hover:transform hover:scale-[1.02] transition-all duration-300 relative overflow-hidden">
-              <div className="absolute inset-0 bg-gradient-to-br from-emerald-500/0 to-emerald-500/0 group-hover:from-emerald-500/5 group-hover:to-transparent transition-all duration-300 pointer-events-none"></div>
-              <div className="flex items-center justify-between relative z-10">
+            <div className="rounded-[20px] bg-gradient-to-r from-lime-500 to-green-600 text-white p-5 shadow-lg">
+              <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs md:text-sm font-semibold text-emerald-600 mb-2 uppercase tracking-wide">Entregados</p>
-                  <p className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-emerald-400 to-teal-600 bg-clip-text text-transparent">{stats.entregados}</p>
+                  <p className="text-sm font-semibold text-white/90">Entregados</p>
+                  <p className="text-4xl font-bold mt-2">{stats.entregados}</p>
                 </div>
-                <div className="p-3 bg-gradient-to-br from-emerald-500/20 to-teal-500/10 rounded-xl">
-                  <CheckCircle2 className="w-6 h-6 text-emerald-500" />
+                <div className="p-3 rounded-xl bg-white/15">
+                  <CheckCircle2 className="w-6 h-6 text-white" />
                 </div>
               </div>
-              <p className="text-xs text-slate-400 mt-3">Completados</p>
             </div>
           </div>
 
-          {/* Actions Bar */}
-          <div className="bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-[0_8px_32px_rgba(34,197,94,0.08)] border border-white/15 p-5 md:p-6 mb-8">
+          <div className="bg-white rounded-[24px] border border-emerald-100 shadow-[0_10px_30px_rgba(34,197,94,0.08)] p-5 md:p-6 mb-8">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6">
               <div className="flex flex-col sm:flex-row gap-3 md:gap-4 flex-1">
                 <div className="relative flex-1 max-w-sm">
@@ -281,7 +250,7 @@ const Pedidos = () => {
                     placeholder="Buscar código, producto..."
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    className="w-full pl-10 pr-4 py-3 bg-white/50 backdrop-blur-sm border border-white/20 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-400/50 focus:border-transparent text-sm transition-all hover:bg-white/60"
+                    className="w-full pl-10 pr-4 py-3 bg-[#f8fff7] border border-emerald-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-300 text-sm transition-all"
                   />
                 </div>
                 
@@ -289,7 +258,7 @@ const Pedidos = () => {
                   <select
                     value={filterStatus}
                     onChange={(e) => setFilterStatus(e.target.value)}
-                    className="appearance-none bg-white/50 backdrop-blur-sm border border-white/20 rounded-lg px-4 py-3 pr-10 focus:outline-none focus:ring-2 focus:ring-teal-400/50 cursor-pointer text-sm w-full transition-all hover:bg-white/60"
+                    className="appearance-none bg-[#f8fff7] border border-emerald-100 rounded-xl px-4 py-3 pr-10 focus:outline-none focus:ring-2 focus:ring-emerald-300 cursor-pointer text-sm w-full transition-all"
                   >
                     <option value="todos">Todos los estados</option>
                     <option value="pendiente">Pendientes</option>
@@ -303,7 +272,7 @@ const Pedidos = () => {
 
               <button 
                 onClick={() => setShowModal(true)}
-                className="flex items-center justify-center gap-2 px-5 py-3 bg-gradient-to-r from-teal-500 to-cyan-600 hover:from-teal-600 hover:to-cyan-700 text-white rounded-lg transition-all font-semibold shadow-lg shadow-teal-500/40 hover:shadow-xl hover:shadow-teal-500/60 hover:transform hover:-translate-y-0.5 text-sm whitespace-nowrap border border-teal-400/50"
+                className="flex items-center justify-center gap-2 px-5 py-3 bg-gradient-to-r from-[#78d64b] to-[#43bb52] text-white rounded-xl transition-all font-semibold shadow-md shadow-emerald-500/20 text-sm whitespace-nowrap"
               >
                 <Plus className="w-5 h-5" />
                 <span>Nuevo</span>
@@ -312,10 +281,10 @@ const Pedidos = () => {
           </div>
 
           {/* Pedidos Table */}
-          <div className="bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-2xl rounded-2xl shadow-lg shadow-teal-500/10 border border-white/15 overflow-hidden">
+          <div className="bg-white rounded-xl border border-emerald-100 shadow-md overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead className="bg-gradient-to-r from-teal-500/15 via-cyan-500/10 to-blue-500/15 backdrop-blur-md border-b border-teal-500/30">
+                <thead className="bg-[#f6fff2] border-b border-emerald-100">
                   <tr>
                     <th className="text-left py-4 px-5 font-bold text-xs uppercase tracking-wider text-teal-700">Código</th>
                     <th className="text-left py-4 px-5 font-bold text-xs uppercase tracking-wider text-teal-700">Producto</th>
@@ -395,7 +364,18 @@ const Pedidos = () => {
                         </td>
                         <td className="py-5 px-5">
                           <div className="flex items-center justify-center gap-1.5">
-                            <button className="p-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors hover:text-slate-900" title="Ver detalles">
+                            <button
+                              onClick={() => showDetalleToast('Detalle del pedido', [
+                                `Código: ${pedido.codigo}`,
+                                `Producto: ${pedido.producto}`,
+                                `Cantidad: ${pedido.cantidad}`,
+                                `Solicitante: ${pedido.solicitante}`,
+                                `Prioridad: ${pedido.prioridad}`,
+                                `Estado: ${pedido.estado}`,
+                                `Observaciones: ${pedido.observaciones || 'Sin observaciones'}`,
+                              ])}
+                              className="p-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors hover:text-slate-900"
+                              title="Ver detalles">
                               <Eye className="w-4 h-4" />
                             </button>
                             {pedido.estado === 'pendiente' && (
@@ -498,7 +478,7 @@ const Pedidos = () => {
               </button>
               <button 
                 onClick={handleGuardarPedido}
-                className="px-6 py-3 bg-gradient-to-r from-teal-500 to-cyan-600 hover:from-teal-600 hover:to-cyan-700 text-white rounded-lg transition-all font-semibold shadow-lg shadow-teal-500/40 hover:shadow-xl hover:shadow-teal-500/60 text-sm border border-teal-400/50"
+                className="px-6 py-3 bg-gradient-to-r from-[#78d64b] to-[#43bb52] text-white rounded-lg transition-all font-semibold shadow-md hover:shadow-lg text-sm"
               >
                 Crear pedido
               </button>
